@@ -1,0 +1,19 @@
+# Generated output
+/target/
+/dist/
+/bin/
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+# Logs and editor files
+*.log
+*.swp
+*~
+.DS_Store
+.idea/
+.vscode/
+# Legacy Python test cache
+__pycache__/
+*.pyc
+# Keep Cargo.lock: this workspace ships an application.
