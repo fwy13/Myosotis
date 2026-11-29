@@ -1,51 +1,77 @@
-name: Check and release
+name: Release Myosotis
 
 on:
   push:
-    branches: [main, master]
-    tags: ['v*']
-  pull_request:
-  workflow_dispatch:
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check:
+    # Chỉ chạy khi tạo tag mới.
+    if: github.event.created == true
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@1.89.0
         with:
           components: rustfmt
-      - name: Check source, assets and both map modes
-        run: cargo xtask check
-      - name: Require tag to match package version
-        if: startsWith(github.ref, 'refs/tags/')
+
+      - name: Validate release version
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "myosotis") | .version')
-          test "$RELEASE_TAG" = "v$version"
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Tag must have the format vX.Y.Z"
+            exit 1
+          fi
+
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "myosotis") | .version')
+
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo "::error::Tag $RELEASE_TAG does not match Cargo.toml version $version"
+            exit 1
+          fi
+
+      - name: Check source, assets and both map modes
+        run: cargo xtask check
 
   build:
     needs: check
     runs-on: ubuntu-latest
+
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: armv7-unknown-linux-musleabihf
             mode: prebaked
           - target: aarch64-unknown-linux-musl
             mode: runtime
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@1.89.0
         with:
           components: rustfmt
           targets: ${{ matrix.target }}
+
       - name: Package binary and checksums
         run: cargo xtask package ${{ matrix.target }} ${{ matrix.mode }}
+
       - uses: actions/upload-artifact@v4
         with:
           name: myosotis-${{ matrix.target }}-${{ matrix.mode }}
@@ -55,19 +81,76 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-latest
+
     permissions:
       contents: write
+
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
+          # Changelog cần lịch sử commit và các tag trước đó.
+          fetch-depth: 0
+
+      - name: Configure changelog
+        shell: bash
+        run: |
+          cat > release-cliff.toml <<'EOF'
+          [changelog]
+          header = ""
+          body = """
+          {% for group, commits in commits | group_by(attribute="group") %}
+          ### {{ group }}
+
+          {% for commit in commits -%}
+          - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{% if commit.breaking %}**BREAKING:** {% endif %}{{ commit.message | split(pat="\n") | first }} ([{{ commit.id | truncate(length=7, end="") }}](${{ github.server_url }}/${{ github.repository }}/commit/{{ commit.id }}))
+          {% endfor %}
+          {% endfor %}
+          """
+          footer = ""
+          trim = true
+
+          [git]
+          conventional_commits = true
+          filter_unconventional = false
+          split_commits = false
+          filter_commits = false
+          tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+          topo_order = true
+          sort_commits = "oldest"
+
+          # Merge thông thường: lấy các commit bên trong PR,
+          # bỏ dòng merge để không liệt kê trùng.
+          # Squash merge: dùng message của commit squash.
+          commit_parsers = [
+            { message = "^Merge ", skip = true },
+            { message = "^fix(\\([^)]*\\))?!?:", group = "Bug Fixes" },
+            { message = "^feat(\\([^)]*\\))?!?:", group = "Features" },
+            { message = ".*", group = "Other Changes" },
+          ]
+          EOF
+
+      - name: Generate release notes
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: release-cliff.toml
+          args: --current --output RELEASE_NOTES.md
+
+      - name: Download release binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: myosotis-*
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          tag_name: ${{ github.ref_name }}
+          name: Myosotis ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
           fail_on_unmatched_files: true
           files: |
             dist/*.tar.gz
