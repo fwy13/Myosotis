@@ -1,6 +1,7 @@
 //! Repository tasks, independent of the server and third-party crates.
 #[path = "../../support/assets.rs"]
 mod assets;
+mod commit;
 mod release;
 mod version;
 use std::{
@@ -71,6 +72,7 @@ fn dispatch() -> Result<()> {
         }
         ["bump", increment] => version::bump(increment, false)?,
         ["bump", increment, "--apply"] => version::bump(increment, true)?,
+        ["commit"] => commit::commit()?,
         ["package", target, mode] => release::package(target, mode)?,
         ["tag"] => release::tag()?,
         _ => return Err("Invalid arguments. Run cargo xtask help".into()),
