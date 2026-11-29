@@ -3,7 +3,7 @@ name: Release Myosotis
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
 
 permissions:
   contents: read
@@ -14,7 +14,6 @@ concurrency:
 
 jobs:
   check:
-    # Chỉ chạy khi tạo tag mới.
     if: github.event.created == true
     runs-on: ubuntu-latest
 
@@ -90,7 +89,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Changelog cần lịch sử commit và các tag trước đó.
           fetch-depth: 0
 
       - name: Configure changelog
@@ -120,14 +118,20 @@ jobs:
           topo_order = true
           sort_commits = "oldest"
 
-          # Merge thông thường: lấy các commit bên trong PR,
-          # bỏ dòng merge để không liệt kê trùng.
-          # Squash merge: dùng message của commit squash.
           commit_parsers = [
             { message = "^Merge ", skip = true },
-            { message = "^fix(\\([^)]*\\))?!?:", group = "Bug Fixes" },
-            { message = "^feat(\\([^)]*\\))?!?:", group = "Features" },
-            { message = ".*", group = "Other Changes" },
+            { message = "^chore(\\(release\\))?: release ", skip = true },
+            { message = "^feat(\\([^)]*\\))?!?:", group = "<!-- 0 -->Features" },
+            { message = "^fix(\\([^)]*\\))?!?:", group = "<!-- 1 -->Bug Fixes" },
+            { message = "^perf(\\([^)]*\\))?!?:", group = "<!-- 2 -->Performance" },
+            { message = "^refactor(\\([^)]*\\))?!?:", group = "<!-- 3 -->Refactor" },
+            { message = "^docs(\\([^)]*\\))?!?:", group = "<!-- 4 -->Documentation" },
+            { message = "^style(\\([^)]*\\))?!?:", group = "<!-- 5 -->Styling" },
+            { message = "^test(\\([^)]*\\))?!?:", group = "<!-- 6 -->Testing" },
+            { message = "^build(\\([^)]*\\))?!?:", group = "<!-- 7 -->Build" },
+            { message = "^ci(\\([^)]*\\))?!?:", group = "<!-- 8 -->CI/CD" },
+            { message = "^chore(\\([^)]*\\))?!?:", group = "<!-- 9 -->Miscellaneous Tasks" },
+            { message = ".*", group = "<!-- 10 -->Other Changes" },
           ]
           EOF
 
