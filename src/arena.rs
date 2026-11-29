@@ -468,7 +468,7 @@ impl Arena {
                     }
                     "!arena" => {
                         if self.is_hub && self.peer.is_some() {
-                            self.transfer_peer(id, "Đấu trường Game nhẹ (RK3229)");
+                            self.transfer_peer(id, "Đấu trường Game nhẹ");
                         }
                         return;
                     }
